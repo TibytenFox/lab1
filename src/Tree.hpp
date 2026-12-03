@@ -1,10 +1,12 @@
 #pragma once
 #include <iostream>
 #include <memory>
-#include <stack>
 #include <stdexcept>
 #include <utility>
-#include <vector>
+#include <sstream>
+#include <string>
+
+#include "Stack.hpp"
 
 
 template <class T>
@@ -83,28 +85,22 @@ public:
 		return find_impl<const Node>(root_.get(), val);
 	}
 
-	Node* find_by_path(const std::vector<T>& path) {
-		if (path.empty()) throw std::invalid_argument("Path cannot be empty");
-		if (!root_) return nullptr;
-		if (path[0] != root_->value) return nullptr;
-
-		return walk_path_impl<Node>(root_.get(), path, 1);
+	// Значения узлов разделяются пробельными символами
+	// Абсолютные пути начинаются от корневого значения
+	Node* find_by_path(const std::string& path) {
+		return walk_path_impl<Node>(root_.get(), path, true);
 	}
 
-	const Node* find_by_path(const std::vector<T>& path) const {
-		if (path.empty()) throw std::invalid_argument("Path cannot be empty");
-		if (!root_) return nullptr;
-		if (path[0] != root_->value) return nullptr;
-
-		return walk_path_impl<const Node>(root_.get(), path, 1);
+	const Node* find_by_path(const std::string& path) const {
+		return walk_path_impl<const Node>(root_.get(), path, true);
 	}
 
-	Node* find_by_relative_path(Node* start_node, const std::vector<T>& path) {
-		return walk_path_impl<Node>(start_node, path, 0);
+	Node* find_by_relative_path(Node* start_node, const std::string& path) {
+		return walk_path_impl<Node>(start_node, path, false);
 	}
 
-	const Node* find_by_relative_path(const Node* start_node, const std::vector<T>& path) const  {
-		return walk_path_impl<const Node>(start_node, path, 0);
+	const Node* find_by_relative_path(const Node* start_node, const std::string& path) const {
+		return walk_path_impl<const Node>(start_node, path, false);
 	}
 
 	bool contains_subtree(const Tree& sub) const {
@@ -182,9 +178,9 @@ public:
 		}
 
 		res.set_root(val);
-		std::stack<std::pair<Node*, std::size_t>> st;
+		Stack<Pair<Node*, std::size_t>> st;
 		if (cnt > 0) {
-			st.push(std::make_pair(res.root(), cnt));
+			st.push(Pair(res.root(), cnt));
 		}
 
 		while (in >> val) {
@@ -203,7 +199,7 @@ public:
 				st.pop();
 			}
 			if (cnt > 0) {
-				st.push(std::make_pair(child, cnt));
+				st.push(Pair(child, cnt));
 			}
 		}
 
@@ -275,19 +271,26 @@ private:
 
 	static void destroy_subtree(std::unique_ptr<Node> subroot) noexcept {
 		if (!subroot) return;
-		std::stack<std::unique_ptr<Node>> st;
-		st.push(std::move(subroot));
+		Node* current = subroot.get();
 
-		while (!st.empty()) {
-			std::unique_ptr<Node> curr = std::move(st.top());
-			st.pop();
-
-			for (std::size_t i = 0; i < curr->count; ++i) {
-				if (curr->children[i]) {
-					st.push(std::move(curr->children[i]));
+		while (current) {
+			if (current->count > 0) {
+				std::unique_ptr<Node> last = std::move(current->children[current->count - 1]);
+				if (last) {
+					current = last.get();
+				} else {
+					--current->count;
 				}
+				continue;
 			}
-			// curr выйдет из области видимости, при этом children уже будут пустые, поэтому без проблем удалится
+
+			if (current == subroot.get()) {
+				break; // subroot удалится сам 
+			}
+
+			Node* parent = current->parent;
+			parent->children[--parent->count].reset();
+			current = parent;
 		}
 	} 
 
@@ -296,7 +299,7 @@ private:
 		if (!start_node) return Tree(arity);
 		Tree res(transform(start_node->value), arity);
 
-		std::stack<std::pair<const Node*, Node*>> st;
+		Stack<Pair<const Node*, Node*>> st;
 		st.push({start_node, res.root_.get()});
 
 		while (!st.empty()) {
@@ -315,7 +318,7 @@ private:
 	template <class NodeType, class Func>
 	static void traverse_dfs(NodeType* start_node, Func visitor) {
 		if (!start_node) return;
-		std::stack<NodeType*> st;
+		Stack<NodeType*> st;
 		st.push(start_node);
 
 		while (!st.empty()) {
@@ -333,7 +336,7 @@ private:
 	}
 
 	static bool is_same_subtree(const Node* a, const Node* b) {
-		std::stack<std::pair<const Node*, const Node*>> st;
+		Stack<Pair<const Node*, const Node*>> st;
 		st.push({a, b});
 
 		while (!st.empty()) {
@@ -354,25 +357,37 @@ private:
 	}
 
 	template <class NodeType>
-	static NodeType* walk_path_impl(NodeType* start_node, const std::vector<T>& path, std::size_t start_index) {
-		if (path.empty()) throw std::invalid_argument("Path cannot be empty");
-		if (start_node == nullptr) throw std::invalid_argument("Start node cannot be null");
+	static NodeType* walk_path_impl(NodeType* current, const std::string& path, bool includes_root) {
+		std::istringstream input(path);
+		input >> std::ws;
+		if (input.eof()) throw std::invalid_argument("Path cannot be empty");
+		if (!current) {
+			if (includes_root) return nullptr;
+			throw std::invalid_argument("Start node cannot be null");
+		}
 
-		bool found;
-		NodeType* curr = start_node;
-		for (std::size_t i = start_index; i < path.size(); ++i) {
-			found = false;
-			for (std::size_t j = 0; j < curr->count; ++j) {
-				if (curr->children[j]) {
-					if (path[i] == curr->children[j]->value) {
-						found = true;
-						curr = curr->children[j].get();
+		T value{};
+		while (true) {
+			if (!(input >> value)) throw std::invalid_argument("Invalid value in path");
+
+			if (includes_root) {
+				if (!(current->value == value)) return nullptr;
+				includes_root = false;
+			} else {
+				NodeType* next = nullptr;
+				for (std::size_t i = 0; i < current->count; ++i) {
+					const auto& child = current->children[i];
+					if (child && child->value == value) {
+						next = child.get();
 						break;
 					}
 				}
+				if (!next) return nullptr;
+				current = next;
 			}
-			if (!found) return nullptr;
+
+			if (!input.eof()) input >> std::ws;
+			if (input.eof()) return current;
 		}
-		return curr;
 	}
 };
