@@ -1,6 +1,9 @@
 #pragma once
 #include <iostream>
+#include <iomanip>
+#include <limits>
 #include <memory>
+#include <type_traits>
 #include <stdexcept>
 #include <utility>
 #include <sstream>
@@ -72,10 +75,8 @@ public:
 	}
 
 	Node* add_child(Node* parent, const T& val) {
-		if (parent == nullptr || parent->count == arity_) return nullptr; 
-		parent->children[parent->count++] = std::make_unique<Node>(val, arity_, parent); 
-		++size_;
-		return parent->children[parent->count - 1].get();
+		if (!is_belong(parent)) return nullptr;
+		return add_child_impl(parent, val);
 	}
 
 	Node* find(const T& val) {
@@ -87,6 +88,7 @@ public:
 
 	// Значения узлов разделяются пробельными символами
 	// Абсолютные пути начинаются от корневого значения
+	// TODO: спросить, какое поведение должно быть у программы, если одинаковые узлы есть
 	Node* find_by_path(const std::string& path) {
 		return walk_path_impl<Node>(root_.get(), path, true);
 	}
@@ -124,6 +126,7 @@ public:
 			clear();
 			return;
 		}
+		if (!is_belong(node)) return; 
 		if (node->parent) {
 			size_ -= count_subtree(node);
 			Node* parent = node->parent;
@@ -170,8 +173,12 @@ public:
 		T val{};
 		std::size_t cnt = 0;
 
+		if (!in.eof()) in >> std::ws;
+		if (in.fail()) throw std::invalid_argument("Invalid input stream");
+		if (in.eof()) return res;
+
 		if (!(in >> val)) {
-			return res;
+			throw std::invalid_argument("Invalid root value in stream");
 		}
 		if (!(in >> cnt) || cnt > arity) {
 			throw std::invalid_argument("Invalid root children count in stream");
@@ -183,16 +190,16 @@ public:
 			st.push(Pair(res.root(), cnt));
 		}
 
-		while (in >> val) {
-			if (st.empty()) {
-				throw std::invalid_argument("Extra nodes in input stream");
+		while (!st.empty()) {
+			if (!(in >> val)) {
+				throw std::invalid_argument("Expected a valid child value in input stream");
 			}
 			if (!(in >> cnt) || cnt > arity) {
 				throw std::invalid_argument("Invalid children count in input stream");
 			}
 
 			Node* parent = st.top().first;
-			Node* child = res.add_child(parent, val);
+			Node* child = res.add_child_impl(parent, val);
 			--st.top().second;
 
 			if (st.top().second == 0) {
@@ -203,14 +210,119 @@ public:
 			}
 		}
 
-		if (!in.eof()) {
-			throw std::invalid_argument("Invalid children count in input stream");
-		}
-		if (!st.empty()) {
-			throw std::invalid_argument("Unexpected end of input stream");
+		if (!in.eof()) in >> std::ws;
+		if (in.fail() || !in.eof()) {
+			throw std::invalid_argument("Extra data or invalid input stream");
 		}
 
 		return res;
+	}
+
+	std::string save_formatted(const std::string& format) const {
+		const std::unique_ptr<FormatPart[]> parts = parse_format(format, arity_);
+		std::ostringstream out;
+		Stack<FormatFrame<const Node>> frames;
+		if (root_) frames.push({root_.get(), 0, 0});
+
+		while (!frames.empty()) {
+			FormatFrame<const Node>& frame = frames.top();
+			if (frame.next > arity_) {
+				if (frame.close) out.put(frame.close);
+				frames.pop();
+				continue;
+			}
+
+			const FormatPart& part = parts[frame.next++];
+			if (part.slot == arity_) {
+				const std::string payload = encode_value(frame.node->value);
+				out << payload.size() << ':' << payload;
+				continue;
+			}
+
+			out.put(part.open);
+			if (part.slot < frame.node->count) {
+				out.put('1');
+				frames.push({
+					frame.node->children[part.slot].get(), 0, part.close
+				});
+			} else {
+				out.put(part.close);
+			}
+		}
+
+		return out.str();
+	}
+
+	static Tree load_formatted(const std::string& data, std::size_t arity, const std::string& format) {
+		Tree tree(arity);
+		const std::unique_ptr<FormatPart[]> parts = parse_format(format, arity);
+		if (data.empty()) return tree;
+
+		std::istringstream in(data);
+		Stack<FormatFrame<Node>> frames;
+		frames.push({tree.set_root(T{}), 0, 0});
+
+		while (!frames.empty()) {
+			FormatFrame<Node>& frame = frames.top();
+			if (frame.next > arity) {
+				for (std::size_t i = 0; i < frame.node->count; ++i) {
+					if (!frame.node->children[i]) {
+						throw std::invalid_argument("Child slots must be contiguous");
+					}
+				}
+
+				if (frame.close) expect(in, frame.close);
+				frames.pop();
+				continue;
+			}
+
+			const FormatPart& part = parts[frame.next++];
+			if (part.slot == arity) {
+				decode_value(in, frame.node->value, data.size());
+				continue;
+			}
+
+			expect(in, part.open);
+			if (in.peek() == part.close) {
+				in.get();
+				continue;
+			}
+
+			expect(in, '1');
+			std::unique_ptr<Node>& child = frame.node->children[part.slot];
+			child = std::make_unique<Node>(T{}, arity, frame.node);
+			if (frame.node->count <= part.slot) {
+				frame.node->count = part.slot + 1;
+			}
+			++tree.size_;
+			frames.push({child.get(), 0, part.close});
+		}
+
+		if (in.peek() != std::char_traits<char>::eof()) {
+			throw std::invalid_argument("Extra data after tree");
+		}
+		return tree;
+	}
+
+	std::string save_parent_pairs() const {
+		std::ostringstream out;
+		Stack<Pair<const Node*, std::size_t>> pending;
+		if (root_) pending.push({root_.get(), 0});
+
+		std::size_t id = 0;
+		while (!pending.empty()) {
+			auto [node, parent_id] = pending.top();
+			pending.pop();
+
+			out << '(' << ++id << ", " << parent_id << ") "
+				<< std::quoted(encode_value(node->value)) << '\n';
+
+			for (std::size_t i = node->count; i > 0; --i) {
+				pending.push({node->children[i - 1].get(), id});
+			}
+		}
+
+		return out.str();
 	}
 
 	using MapFunc = T (*)(const T&);
@@ -247,6 +359,152 @@ private:
 	std::unique_ptr<Node> root_;
 	std::size_t size_;
 
+	struct FormatPart {
+		std::size_t slot = 0;
+		char open = 0;
+		char close = 0;
+	};
+
+	template <class NodeType>
+	struct FormatFrame {
+		NodeType* node;
+		std::size_t next;
+		char close;
+	};
+
+	static bool is_digit(int ch) {
+		return ch >= '0' && ch <= '9';
+	}
+
+	static bool is_delimiter(unsigned char ch) {
+		return ch >= 33 && ch <= 126 && !is_digit(ch) && ch != 'K';
+	}
+
+	static std::unique_ptr<FormatPart[]> parse_format(const std::string& format, std::size_t arity) {
+		if (arity >= format.size()) throw std::invalid_argument("Incomplete tree format");
+
+		std::unique_ptr<FormatPart[]> parts = std::make_unique<FormatPart[]>(arity + 1);
+		std::unique_ptr<bool[]> seen = std::make_unique<bool[]>(arity + 1);
+		std::size_t pos = 0;
+
+		for (std::size_t i = 0; i <= arity; ++i) {
+			if (pos == format.size()) {
+				throw std::invalid_argument("Incomplete tree format");
+			}
+			FormatPart& part = parts[i];
+
+			if (format.compare(pos, 2, "К") == 0) {
+				part.slot = arity;
+				pos += 2;
+			} else if (format[pos] == 'K') {
+				part.slot = arity;
+				++pos;
+			} else {
+				part.open = format[pos++];
+				if (!is_delimiter(part.open) || pos == format.size() || !is_digit(format[pos])) {
+					throw std::invalid_argument("Expected a delimiter and child number");
+				}
+
+				std::size_t child = 0;
+				while (pos < format.size() && is_digit(format[pos])) {
+					const std::size_t digit = format[pos++] - '0';
+					if (digit > arity || child > (arity - digit) / 10) {
+						throw std::invalid_argument("Child number exceeds arity");
+					}
+					child = child * 10 + digit;
+				}
+
+				if (child == 0 || pos == format.size() || !is_delimiter(format[pos])) {
+					throw std::invalid_argument("Expected a valid child number and closing delimiter");
+				}
+
+				part.slot = child - 1;
+				part.close = format[pos++];
+			}
+
+			if (seen[part.slot]) throw std::invalid_argument("Duplicate position in tree format");
+			seen[part.slot] = true;
+		}
+		
+		if (pos != format.size()) {
+			throw std::invalid_argument("Extra characters in tree format");
+		}
+
+		return parts;
+	}
+
+	static void expect(std::istream& in, char ch) {
+		if (in.get() != ch) throw std::invalid_argument("Unexpected tree delimiter");
+	}
+
+	static std::string encode_value(const T& value) {
+		if constexpr (std::is_same_v<T, std::string>) {
+			return value;
+		} else {
+			std::ostringstream out;
+			out << std::setprecision(std::numeric_limits<long double>::max_digits10)
+				<< value;
+			if (!out) {
+				throw std::invalid_argument("Cannot serialize node value");
+			}
+			return out.str();
+		}
+	}
+
+	static void decode_value(std::istream& in, T& value, std::size_t limit) {
+		if (!is_digit(in.peek())) {
+			throw std::invalid_argument("Expected value length");
+		}
+
+		std::size_t length = 0;
+		while (is_digit(in.peek())) {
+			const auto digit = static_cast<std::size_t>(in.get() - '0');
+			if (digit > limit || length > (limit - digit) / 10) {
+				throw std::invalid_argument("Node value length exceeds input size");
+			}
+			length = length * 10 + digit;
+		}
+
+		expect(in, ':');
+		std::string payload(length, '\0');
+		if (!in.read(payload.data(), static_cast<std::streamsize>(length))) {
+			throw std::invalid_argument("Truncated node value");
+		}
+
+		if constexpr (std::is_same_v<T, std::string>) {
+			value = std::move(payload);
+		} else {
+			std::istringstream item(payload);
+			if constexpr (std::is_same_v<T, char> || std::is_same_v<T, signed char>
+						|| std::is_same_v<T, unsigned char>) {
+				item >> std::noskipws;
+			}
+
+			if (!(item >> value)) {
+				throw std::invalid_argument("Invalid node value");
+			}
+			if (!item.eof()) item >> std::ws;
+			if (!item.eof()) {
+				throw std::invalid_argument("Extra characters in node value");
+			}
+		}
+	}
+
+	bool is_belong(Node* node) const {
+		Node* current = node;
+		while (current != root_.get() && current->parent != nullptr) {
+			current = current->parent;
+		}
+		return current != nullptr && current == root_.get();
+	}
+
+	Node* add_child_impl(Node* parent, const T& val) {
+		if (parent == nullptr || parent->count == arity_) return nullptr; 
+		parent->children[parent->count++] = std::make_unique<Node>(val, arity_, parent); 
+		++size_;
+		return parent->children[parent->count - 1].get();
+	}
+
 	template <class NodeType>
 	static NodeType* find_impl(NodeType* start_node, const T& val) {
 		NodeType* found = nullptr;
@@ -275,7 +533,7 @@ private:
 
 		while (current) {
 			if (current->count > 0) {
-				std::unique_ptr<Node> last = std::move(current->children[current->count - 1]);
+				const std::unique_ptr<Node>& last = current->children[current->count - 1];
 				if (last) {
 					current = last.get();
 				} else {
@@ -307,7 +565,7 @@ private:
 			st.pop();
 			for (std::size_t i = 0; i < src->count; ++i) {
 				if (src->children[i]) {
-					Node* child = res.add_child(dst, transform(src->children[i]->value));
+					Node* child = res.add_child_impl(dst, transform(src->children[i]->value));
 					st.push({src->children[i].get(), child});
 				}
 			}
