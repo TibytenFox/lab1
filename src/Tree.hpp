@@ -304,6 +304,42 @@ public:
 		return tree;
 	}
 
+	void print_tree(std::ostream& out = std::cout) const {
+		if (!root_) {
+			out << "(пустое дерево)\n";
+			return;
+		}
+
+		struct Frame {
+			const Node* node;
+			std::size_t next_child;
+			std::size_t indent;
+		};
+
+		Stack<Frame> stack;
+		std::string prefix;
+		out << root_->value << '\n';
+		stack.push({root_.get(), 0, 0});
+
+		while (!stack.empty()) {
+			Frame frame = stack.top();
+			stack.pop();
+			prefix.resize(frame.indent);
+			if (frame.next_child == frame.node->count) continue;
+
+			const Node* child = frame.node->children[frame.next_child].get();
+			++frame.next_child;
+			const bool last = frame.next_child == frame.node->count;
+			out << prefix << (last ? "└── " : "├── ") << child->value << '\n';
+
+			stack.push(frame);
+			if (child->count > 0) {
+				prefix += last ? "    " : "│   ";
+				stack.push({child, 0, prefix.size()});
+			}
+		}
+	}
+
 	std::string save_parent_pairs() const {
 		std::ostringstream out;
 		Stack<Pair<const Node*, std::size_t>> pending;
@@ -323,6 +359,13 @@ public:
 		}
 
 		return out.str();
+	}
+
+	template <class Func>
+	bool traverse(Func visitor) const {
+		return traverse_dfs(root_.get(), [&](const Node* node) {
+			return visitor(node->value);
+		});
 	}
 
 	using MapFunc = T (*)(const T&);
@@ -491,6 +534,7 @@ private:
 	}
 
 	bool is_belong(Node* node) const {
+		if (!node) return false;
 		Node* current = node;
 		while (current != root_.get() && current->parent != nullptr) {
 			current = current->parent;
@@ -574,8 +618,8 @@ private:
 	}
 
 	template <class NodeType, class Func>
-	static void traverse_dfs(NodeType* start_node, Func visitor) {
-		if (!start_node) return;
+	static bool traverse_dfs(NodeType* start_node, Func visitor) {
+		if (!start_node) return true;
 		Stack<NodeType*> st;
 		st.push(start_node);
 
@@ -583,7 +627,7 @@ private:
 			NodeType* curr = st.top();
 			st.pop();
 			if (!curr) continue;
-			if (!visitor(curr)) return; // досрочный выход (для find / contains_subtree)
+			if (!visitor(curr)) return false; // досрочный выход (для find / contains_subtree)
 
 			for (std::size_t i = curr->count; i > 0; --i) {
 				if (curr->children[i - 1]) {
@@ -591,6 +635,7 @@ private:
 				}
 			}
 		}
+		return true;
 	}
 
 	static bool is_same_subtree(const Node* a, const Node* b) {
