@@ -146,6 +146,34 @@ public:
 		}
 	}
 
+	bool move_subtree(Node* node, Node* new_parent) {
+		if (node == nullptr) return false;
+		if (!is_belong(node) || !is_belong(new_parent)) return false;
+		if (node == root_.get()) return false;
+		for (Node* current = new_parent; current != nullptr; current = current->parent) {
+			if (current == node) return false;
+		}
+		if (node->parent == new_parent) return true;
+		if (new_parent->count == arity_) return false;
+
+		Node* parent = node->parent;
+		std::unique_ptr<Node> ptr;
+		for (std::size_t i = 0; i < parent->count; ++i) {
+			if (parent->children[i].get() == node) {
+				ptr = std::move(parent->children[i]);
+				for (std::size_t j = i; j < parent->count - 1; ++j) {
+					parent->children[j] = std::move(parent->children[j + 1]);
+				}
+				--parent->count;
+				break;
+			}
+		}
+		if (!ptr) return false;
+		new_parent->children[new_parent->count++] = std::move(ptr);
+		node->parent = new_parent;
+		return true;
+	}
+
 	using ReduceFunc = T (*)(const T&, const T&);
 	T reduce(ReduceFunc f, T init) const {
 		T res = init;
@@ -363,9 +391,7 @@ public:
 
 	template <class Func>
 	bool traverse(Func visitor) const {
-		return traverse_dfs(root_.get(), [&](const Node* node) {
-			return visitor(node->value);
-		});
+		return traverse_dfs(root(), std::move(visitor));
 	}
 
 	using MapFunc = T (*)(const T&);

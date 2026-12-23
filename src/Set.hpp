@@ -13,7 +13,9 @@ public:
 
 	template <class Func>
 	bool traverse(Func visitor) const {
-		return tree_.traverse(visitor);
+		return tree_.traverse([&](const Node* node) {
+			return visitor(node->value);
+		});
 	}
 
 	bool contains(const T& value) const {
@@ -57,7 +59,7 @@ public:
 			lookup = this;
 		}
 
-		source->tree_.traverse([&](const T& value) {
+		source->traverse([&](const T& value) {
 			if (lookup->contains(value)) result.insert(value);
 			return true;
 		});
@@ -73,8 +75,8 @@ public:
 			return true;
 		};
 
-		tree_.traverse(add);
-		other.tree_.traverse(add);
+		traverse(add);
+		other.traverse(add);
 
 		return result;
 	}
@@ -82,7 +84,7 @@ public:
 	Set difference(const Set& other) const {
 		Set result(arity_);
 
-		tree_.traverse([&](const T& value) {
+		traverse([&](const T& value) {
 			if (!other.contains(value)) result.insert(value);
 			return true;
 		});
@@ -93,7 +95,7 @@ public:
 	bool is_subset_of(const Set& other) const {
 		if (tree_.size() > other.tree_.size()) return false;
 
-		return tree_.traverse([&](const T& value) {
+		return traverse([&](const T& value) {
 			return other.contains(value);
 		});
 	}

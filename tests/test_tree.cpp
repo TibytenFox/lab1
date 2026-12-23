@@ -87,7 +87,10 @@ TEST(map_reduce_and_early_stop) {
 	ASSERT_EQ(save(mapped), "-1 2 -2 0 -3 0");
 	ASSERT_EQ(tree.reduce([](const int& x, const int& y){ return x+y; }, 10), 16);
 	int visits = 0;
-	ASSERT_EQ(tree.traverse([&](int){ return ++visits < 2; }), false);
+	ASSERT_EQ(tree.traverse([&](const T::Node* node) {
+		ASSERT_EQ(node, visits == 0 ? tree.root() : tree.root()->children[0].get());
+		return ++visits < 2;
+	}), false);
 	ASSERT_EQ(visits, 2);
 }
 

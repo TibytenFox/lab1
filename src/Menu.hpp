@@ -1,10 +1,16 @@
 #pragma once
 #include <iostream>
+#include <random>
 #include <sstream>
 #include <string>
 
 namespace menu {
 struct End {};
+
+inline int random_number() {
+	static std::mt19937 generator(std::random_device{}());
+	return std::uniform_int_distribution<int>(1, 100)(generator);
+}
 
 inline std::string line(const char* prompt) {
 	std::cout << prompt;

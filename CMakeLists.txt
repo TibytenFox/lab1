@@ -7,6 +7,7 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 
 add_executable(main_tree main_tree.cpp)
 add_executable(main_set main_set.cpp)
+add_executable(main_vfs main_vfs.cpp)
 
 include(CTest)
 if(BUILD_TESTING)

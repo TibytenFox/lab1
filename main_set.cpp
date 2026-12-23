@@ -37,6 +37,7 @@ int main() try {
 			   "\n8. Является ли X подмножеством Y?"
 			   "\n9. Равны ли X и Y?"
 			   "\n10. Очистить X"
+			   "\n11. Заменить X множеством из 10 случайных чисел (1–100)"
 			   "\n0. Выход\n";
 		try {
 			switch (number("Действие: ")) {
@@ -55,6 +56,15 @@ int main() try {
 				case 8: answer(a.is_subset_of(b)); break;
 				case 9: answer(a.is_equal(b)); break;
 				case 10: a = Set<int>(k); break;
+				case 11: {
+					Set<int> result(k);
+					int inserted = 0;
+					while (inserted < 10) {
+						if (result.insert(random_number())) ++inserted;
+					}
+					a = std::move(result);
+					break;
+				}
 				default: std::cout << "Нет такого пункта\n";
 			}
 		} catch (const std::exception& e) {

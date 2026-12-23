@@ -56,7 +56,10 @@ void run(int command, IntTree& a, IntTree& b, int k) {
 			if (a.root()) show(a.root());
 			break;
 		case 9:
-			a.traverse([](const int& x) { std::cout << x << ' '; return true; });
+			a.traverse([](const Node* node) {
+				std::cout << node->value << ' ';
+				return true;
+			});
 			std::cout << '\n';
 			break;
 		case 10: {
@@ -92,6 +95,18 @@ void run(int command, IntTree& a, IntTree& b, int k) {
 		case 18: std::cout << a.save_parent_pairs(); break;
 		case 19: a.clear(); break;
 		case 20: a.print_tree(); break;
+		case 21: {
+			IntTree tree(k);
+			Node* nodes[10];
+			nodes[0] = tree.set_root(random_number());
+			for (int i = 1; i < 10; ++i) {
+				Node* parent = nodes[(i - 1) / k];
+				nodes[i] = tree.add_child(parent, random_number());
+			}
+			a = std::move(tree);
+			a.print_tree();
+			break;
+		}
 		default: std::cout << "Нет такого пункта\n";
 	}
 }
@@ -123,6 +138,7 @@ int main() try {
 			   "\n18. Показать пары (номер узла, номер родителя) и значения"
 			   "\n19. Очистить X"
 			   "\n20. Показать дерево X графически"
+			   "\n21. Заменить X деревом из 10 случайных чисел (1–100)"
 			   "\n0. Выход\n";
 		int command = number("Действие: ");
 		if (command == 0) return 0;
