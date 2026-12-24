@@ -120,10 +120,15 @@ public:
 	}
 
 	DirectoryListing find_all(const std::string& name) const {
+		return find_files([&](const std::string& file) { return file == name; });
+	}
+
+	template<class Predicate>
+	DirectoryListing find_files(Predicate matches) const {
 		Stack<const Node*> st;
 		std::size_t cnt = 0;
 		tree_.traverse([&](const Node* node) {
-			if (node->value.type == EntryType::File && node->value.name == name) {
+			if (node->value.type == EntryType::File && matches(node->value.name)) {
 				st.push(node);
 				++cnt;
 			}
@@ -140,6 +145,21 @@ public:
 		return res;
 	}
 
+	template<class Visitor>
+	void for_each_directory(Visitor visit) const {
+		tree_.traverse([&](const Node* node) {
+			if (node->value.type == EntryType::Directory) visit(get_path(node));
+			return true;
+		});
+	}
+
+	static std::string get_path(const Node* node) {
+		std::string path;
+		for (const Node* curr = node; curr->parent; curr = curr->parent) {
+			path = "/" + curr->value.name + path;
+		}
+		return path.empty() ? "/" : path;
+	}
 
 private:
 	Tree<FileSystemEntry> tree_;
@@ -152,13 +172,5 @@ private:
 			if (child->value.name == name) return child;
 		}
 		return nullptr;
-	}
-
-	static std::string get_path(const Node* node) {
-		std::string path;
-		for (const Node* curr = node; curr->parent; curr = curr->parent) {
-			path = "/" + curr->value.name + path;
-		}
-		return path.empty() ? "/" : path;
 	}
 };
