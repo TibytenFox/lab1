@@ -3,7 +3,7 @@
 #include <sstream>
 #include <string>
 
-#include "src/FileSystem/VirtualFileSystem.hpp"
+#include "FileSystem/VirtualFileSystem.hpp"
 
 namespace {
 std::string current_path(const VirtualFileSystem& fs) {

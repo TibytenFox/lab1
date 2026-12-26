@@ -1,5 +1,5 @@
 #pragma once
-#include "../FileSystem/VirtualFileSystem.hpp"
+#include "FileSystem/VirtualFileSystem.hpp"
 
 // Состояние одного окна. Пути в результатах поиска и в списке всегда абсолютные.
 class FileBrowser {

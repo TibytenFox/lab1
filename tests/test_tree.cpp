@@ -1,4 +1,4 @@
-#include "Tree.hpp"
+#include "DataStructures/Tree.hpp"
 #include "Test.hpp"
 
 using T = Tree<int>;

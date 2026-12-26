@@ -1,4 +1,4 @@
-#include "src/GUI/FileBrowser.hpp"
+#include "GUI/FileBrowser.hpp"
 
 int run_browser(FileBrowser& browser);
 

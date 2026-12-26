@@ -1,5 +1,5 @@
-#include "src/Menu.hpp"
-#include "src/Tree.hpp"
+#include "Menu.hpp"
+#include "DataStructures/Tree.hpp"
 #include <climits>
 
 using namespace menu;

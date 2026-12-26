@@ -1,5 +1,5 @@
-#include "src/Menu.hpp"
-#include "src/Set.hpp"
+#include "Menu.hpp"
+#include "DataStructures/Set.hpp"
 
 using namespace menu;
 

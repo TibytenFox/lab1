@@ -3,6 +3,9 @@
 #include <algorithm>
 
 namespace {
+// Внутри окна передаём только путь в VFS. Файлы из Finder приходят как file URL.
+NSPasteboardType const virtualEntryType = @"lab1.vfs.virtual-entry";
+
 NSString* text(const std::string& value) {
 	return [NSString stringWithUTF8String:value.c_str()];
 }
@@ -270,6 +273,9 @@ constexpr auto fill = NSViewWidthSizable | NSViewHeightSizable;
 	table.delegate = self;
 	table.dataSource = self;
 	table.menu = actions;
+	[table registerForDraggedTypes:@[virtualEntryType]];
+	[table setDraggingSourceOperationMask:NSDragOperationMove forLocal:YES];
+	[table setDraggingSourceOperationMask:NSDragOperationNone forLocal:NO];
 	tableScroll.documentView = table;
 	tableScroll.hasHorizontalScroller = YES;
 	place(view, tableScroll, NSMakeRect(0,bottom,body,height-top-bottom), fill);
@@ -701,6 +707,52 @@ constexpr auto fill = NSViewWidthSizable | NSViewHeightSizable;
 	const auto result = [info runModal];
 	if (result == NSAlertSecondButtonReturn) [self showOriginal:source];
 	if (result == NSAlertThirdButtonReturn) [self locate:nil];
+}
+
+- (id<NSPasteboardWriting>)tableView:(NSTableView*)view pasteboardWriterForRow:(NSInteger)row {
+	if (self.searching || row < 0 || static_cast<std::size_t>(row) >= listing.count) return nil;
+	const auto& entry = listing.entries[row];
+	auto* item = [NSPasteboardItem new];
+	[item setString:text(entry.name) forType:virtualEntryType];
+	return item;
+}
+
+- (BOOL)canDropEntry:(id<NSDraggingInfo>)info onRow:(NSInteger)row {
+	if (self.searching || info.draggingSource != table ||
+	    !(info.draggingSourceOperationMask & NSDragOperationMove) ||
+	    row < 0 || static_cast<std::size_t>(row) >= listing.count ||
+	    listing.entries[row].type != EntryType::Directory) return NO;
+	NSString* source = [info.draggingPasteboard stringForType:virtualEntryType];
+	if (!source.length) return NO;
+	const auto path = str(source);
+	const auto& destination = listing.entries[row].name;
+	// В текущем списке видны только дети одной папки.
+	return FileBrowser::parent(path) == browser->path() && path != destination;
+}
+
+- (NSDragOperation)tableView:(NSTableView*)view validateDrop:(id<NSDraggingInfo>)info
+                 proposedRow:(NSInteger)row proposedDropOperation:(NSTableViewDropOperation)operation {
+	// У края строки AppKit предлагает вставку между строками. Целью остаётся папка под курсором.
+	if (operation == NSTableViewDropAbove)
+		row = [view rowAtPoint:[view convertPoint:info.draggingLocation fromView:nil]];
+	if (![self canDropEntry:info onRow:row]) return NSDragOperationNone;
+	[view setDropRow:row dropOperation:NSTableViewDropOn];
+	return NSDragOperationMove;
+}
+
+- (BOOL)tableView:(NSTableView*)view acceptDrop:(id<NSDraggingInfo>)info
+              row:(NSInteger)row dropOperation:(NSTableViewDropOperation)operation {
+	if (operation != NSTableViewDropOn || ![self canDropEntry:info onRow:row]) return NO;
+	NSString* source = [info.draggingPasteboard stringForType:virtualEntryType];
+	const auto destination = listing.entries[row].name;
+	const auto error = browser->move(str(source),destination);
+	if (!error.empty()) {
+		dispatch_async(dispatch_get_main_queue(), ^{ showError(text(error)); });
+		return NO;
+	}
+	[self refresh];
+	[self selectPath:text(destination)];
+	return YES;
 }
 
 - (NSDragOperation)draggingEntered:(id<NSDraggingInfo>)sender {

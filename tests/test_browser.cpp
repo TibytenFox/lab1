@@ -71,6 +71,56 @@ TEST(links_and_search) {
 	ASSERT_EQ(fs.find_all("код.cpp").count, 1u);
 }
 
+TEST(move_file_into_child_folder) {
+	FileBrowser b;
+	const auto source = std::filesystem::absolute(__FILE__).string();
+	b.create("Учёба");
+	b.navigate("/Учёба");
+	b.create("ЛР 2");
+	b.attach(source, "отчёт.cpp");
+	ASSERT_EQ(b.move("/Учёба/отчёт.cpp", "/Учёба/ЛР 2").empty(), true);
+	ASSERT_EQ(b.path(), "/Учёба");
+	ASSERT_EQ(b.contents().count, 1u);
+	ASSERT_EQ(b.contents().entries[0].name, "/Учёба/ЛР 2");
+	ASSERT_EQ(b.attach(source, "отчёт.cpp").empty(), true);
+	ASSERT_EQ(b.move("/Учёба/отчёт.cpp", "/Учёба/ЛР 2").empty(), false);
+	ASSERT_EQ(b.contents().count, 2u);
+	b.navigate("/Учёба/ЛР 2");
+	auto files = b.contents();
+	ASSERT_EQ(files.count, 1u);
+	ASSERT_EQ(files.entries[0].name, "/Учёба/ЛР 2/отчёт.cpp");
+	ASSERT_EQ(files.entries[0].physical_path, source);
+	ASSERT_EQ(std::filesystem::is_regular_file(source), true);
+}
+
+TEST(move_folder_with_contents) {
+	FileBrowser b;
+	const auto source = std::filesystem::absolute(__FILE__).string();
+	ASSERT_EQ(b.create("a").empty(), true);
+	ASSERT_EQ(b.create("b").empty(), true);
+	ASSERT_EQ(b.navigate("/a"), true);
+	ASSERT_EQ(b.create("sub").empty(), true);
+	ASSERT_EQ(b.navigate("/a/sub"), true);
+	ASSERT_EQ(b.attach(source, "отчёт.cpp").empty(), true);
+	ASSERT_EQ(b.navigate("/"), true);
+	ASSERT_EQ(b.move("/a", "/a").empty(), false);
+	ASSERT_EQ(b.move("/a", "/a/sub").empty(), false);
+	ASSERT_EQ(b.move("/a", "/b").empty(), true);
+	ASSERT_EQ(b.contents().count, 1u);
+	ASSERT_EQ(b.navigate("/a"), false);
+	ASSERT_EQ(b.back(), true);
+	ASSERT_EQ(b.path(), "/b/a/sub");
+	auto files = b.contents();
+	ASSERT_EQ(files.count, 1u);
+	ASSERT_EQ(files.entries[0].name, "/b/a/sub/отчёт.cpp");
+	ASSERT_EQ(files.entries[0].physical_path, source);
+	ASSERT_EQ(b.forward(), true);
+	ASSERT_EQ(b.path(), "/");
+	ASSERT_EQ(b.create("a").empty(), true);
+	ASSERT_EQ(b.move("/a", "/b").empty(), false);
+	ASSERT_EQ(b.contents().count, 2u);
+}
+
 TEST(folder_validation_and_capacity) {
 	FileBrowser b;
 	for (const auto* invalid : {"", " ", ".", "..", "a/b", "/absolute"})

@@ -4,9 +4,13 @@
 #include <system_error>
 #include <optional>
 #include <memory>
-#include "../Tree.hpp"
-#include "../Stack.hpp"
+#include "DataStructures/Tree.hpp"
+#include "DataStructures/Stack.hpp"
 #include "FileSystemEntry.hpp"
+
+// TODO: команда demo для автоматизации ручного ввода
+// TODO: cat
+// TODO: надо отказаться от сырых указателей ВООБЩЕ
 
 
 class VirtualFileSystem {
